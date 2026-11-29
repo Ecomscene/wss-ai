@@ -31,6 +31,9 @@
  *   shop_url string de Shopify-winkel zelf (voor {shop_url} en {cart_url}); leeg = eerste herkomst
  *   flow_toestemming string marketing (standaard: flows alleen voor wie marketingtoestemming gaf
  *                    of al op de lijst staat) of alle (ook zonder; dan is de winkelier verantwoordelijk)
+ *   secret   bij webhooks via onze app is dit de client secret van die app
+ *   shop     string xxx.myshopify.com, voor het opvragen van het aantal bestellingen
+ *   client_id string client-id van de app; zonder shop+client_id telt alleen wsfm_ext_orders
  *
  * @package WS_Flow_Mailer
  */
@@ -67,6 +70,8 @@ class WSFM_Shopify {
 			'lijst_id' => isset( $o['lijst_id'] ) ? (int) $o['lijst_id'] : 0,
 	'shop_url' => isset( $o['shop_url'] ) ? untrailingslashit( esc_url_raw( trim( (string) $o['shop_url'] ) ) ) : '',
 	'flow_toestemming' => ( isset( $o['flow_toestemming'] ) && 'alle' === $o['flow_toestemming'] ) ? 'alle' : 'marketing',
+			'shop'      => isset( $o['shop'] ) ? preg_replace( '/[^a-z0-9.\-]/', '', strtolower( (string) $o['shop'] ) ) : '',
+			'client_id' => isset( $o['client_id'] ) ? trim( (string) $o['client_id'] ) : '',
 		);
 	}
 
@@ -484,11 +489,9 @@ class WSFM_Shopify {
 		}
 
 		$valuta = (string) ( isset( $data['presentment_currency'] ) ? $data['presentment_currency'] : ( isset( $data['currency'] ) ? $data['currency'] : 'EUR' ) );
-		$aantal = isset( $klant['orders_count'] ) ? (int) $klant['orders_count'] : 0;
+		$aantal = self::aantal_bestellingen( $klant, $i );
 		$nummer = isset( $data['name'] ) && '' !== (string) $data['name'] ? (string) $data['name'] : ( isset( $data['order_number'] ) ? '#' . $data['order_number'] : '' );
 
-		/* Shopify telt de bestelling zelf mee in orders_count; dat is zo gelezen
-	       uit de payload en moet bij de eerste echte webhook nagekeken worden. */
 		$rij = WSFM_Ext_Orders::opslaan(
 			array(
 				'bron'         => 'shopify',
@@ -529,5 +532,84 @@ class WSFM_Shopify {
 		}
 
 		return array( 'ok' => true, 'actie' => $lijst['actie'] . '; ' . $gezet . ' mails ingepland (eerdere bestellingen: ' . $eerder . ')' );
+	}
+
+	/**
+	 * Hoeveel bestellingen de klant in Shopify heeft, deze meegeteld.
+	 *
+	 * Sinds API 2024-07 zit orders_count niet meer in de webhook. Dan vragen we
+	 * numberOfOrders op met de Admin API (client credentials: shop + client_id,
+	 * met het webhook-secret als client secret). Lukt dat niet, dan 0, en telt
+	 * alleen wat we zelf in wsfm_ext_orders hebben.
+	 *
+	 * @param array $klant Klant uit de order-payload.
+	 * @param array $i     Instellingen.
+	 * @return int
+	 */
+	private static function aantal_bestellingen( array $klant, array $i ) {
+		if ( isset( $klant['orders_count'] ) ) {
+			return (int) $klant['orders_count'];
+		}
+		$id = isset( $klant['id'] ) ? preg_replace( '/\D/', '', (string) $klant['id'] ) : '';
+		if ( '' === $id || '' === $i['shop'] || '' === $i['client_id'] || '' === $i['secret'] ) {
+			return 0;
+		}
+		for ( $poging = 0; $poging < 2; $poging++ ) {
+			$token = self::admin_token( $i, $poging > 0 );
+			if ( '' === $token ) {
+				return 0;
+			}
+			$antwoord = wp_remote_post(
+				'https://' . $i['shop'] . '/admin/api/2026-10/graphql.json',
+				array(
+					'timeout' => 10,
+					'headers' => array( 'X-Shopify-Access-Token' => $token, 'Content-Type' => 'application/json' ),
+					'body'    => wp_json_encode( array( 'query' => '{customer(id:"gid://shopify/Customer/' . $id . '"){numberOfOrders}}' ) ),
+				)
+			);
+			if ( is_wp_error( $antwoord ) ) {
+				return 0;
+			}
+			if ( 401 === (int) wp_remote_retrieve_response_code( $antwoord ) ) {
+				continue;
+			}
+			$data = json_decode( wp_remote_retrieve_body( $antwoord ), true );
+			if ( isset( $data['data']['customer']['numberOfOrders'] ) ) {
+				return (int) $data['data']['customer']['numberOfOrders'];
+			}
+			return 0;
+		}
+		return 0;
+	}
+
+	/**
+	 * Admin API-token via client credentials, 23 uur bewaard.
+	 *
+	 * @param array $i    Instellingen.
+	 * @param bool  $vers Altijd een nieuwe halen.
+	 * @return string
+	 */
+	private static function admin_token( array $i, $vers = false ) {
+		$token = $vers ? '' : (string) get_transient( 'wsfm_shopify_token' );
+		if ( '' !== $token ) {
+			return $token;
+		}
+		$antwoord = wp_remote_post(
+			'https://' . $i['shop'] . '/admin/oauth/access_token',
+			array(
+				'timeout' => 10,
+				'body'    => array( 'grant_type' => 'client_credentials', 'client_id' => $i['client_id'], 'client_secret' => $i['secret'] ),
+			)
+		);
+		if ( is_wp_error( $antwoord ) ) {
+			return '';
+		}
+		$data = json_decode( wp_remote_retrieve_body( $antwoord ), true );
+		if ( empty( $data['access_token'] ) ) {
+			return '';
+		}
+		$duur = isset( $data['expires_in'] ) ? (int) $data['expires_in'] : 86000;
+		set_transient( 'wsfm_shopify_token', (string) $data['access_token'], max( 300, min( $duur - 600, 23 * HOUR_IN_SECONDS ) ) );
+		return (string) $data['access_token'];
 	}
 }
