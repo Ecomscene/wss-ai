@@ -102,16 +102,110 @@ class WSFM_Flow_Engine {
 	 * Ensure the two recurring Action Scheduler actions exist.
 	 */
 	public static function schedule_recurring_actions() {
-		if ( ! function_exists( 'as_schedule_recurring_action' ) || ! function_exists( 'as_has_scheduled_action' ) ) {
+		if ( ! function_exists( 'as_schedule_recurring_action' ) || ! function_exists( 'as_has_scheduled_action' ) || ! function_exists( 'as_get_scheduled_actions' ) ) {
 			return;
 		}
 
-		if ( ! as_has_scheduled_action( self::HOOK_PROCESS_QUEUE, array(), self::AS_GROUP ) ) {
-			as_schedule_recurring_action( time() + MINUTE_IN_SECONDS, 5 * MINUTE_IN_SECONDS, self::HOOK_PROCESS_QUEUE, array(), self::AS_GROUP );
+		self::zorg_voor_een_reeks( self::HOOK_PROCESS_QUEUE, 5 * MINUTE_IN_SECONDS );
+		self::zorg_voor_een_reeks( self::HOOK_CHECK_ABANDONED, 15 * MINUTE_IN_SECONDS );
+	}
+
+	/**
+	 * Precies een terugkerende reeks per haak: ontbreekt hij, dan inplannen;
+	 * staan er meer, dan alles behalve de vroegste annuleren.
+	 *
+	 * Waarom het vroeger dubbel ging (19 shops, 3-12-2026): dit draait bij elk
+	 * paginabezoek. Action Scheduler zet een terugkerende actie eerst op
+	 * afgerond en plant pas daarna de volgende. Valt een bezoek precies in dat
+	 * gat, dan ziet as_has_scheduled_action niets en start dit een tweede
+	 * reeks, terwijl Action Scheduler zijn eigen volgende ook nog neerzet.
+	 * Daarom: (1) een reeks die ontbreekt pas inplannen als hij ook bij een
+	 * controle van minstens 90 seconden eerder al ontbrak, zodat dat gat van
+	 * milliseconden nooit meer telt; (2) een optie als slot, zodat twee
+	 * gelijktijdige bezoeken niet allebei inplannen; (3) unique bij Action
+	 * Scheduler zelf; (4) wat er toch dubbel staat, ruimt dit zelf op.
+	 *
+	 * @param string $hook     Haak.
+	 * @param int    $interval Interval in seconden.
+	 */
+	private static function zorg_voor_een_reeks( $hook, $interval ) {
+		$wachtend = as_get_scheduled_actions(
+			array(
+				'hook'     => $hook,
+				'group'    => self::AS_GROUP,
+				'status'   => 'pending',
+				'per_page' => 20,
+				'orderby'  => 'date',
+				'order'    => 'ASC',
+			),
+			'ids'
+		);
+		$wachtend = array_values( array_map( 'intval', (array) $wachtend ) );
+
+		if ( count( $wachtend ) > 1 ) {
+			self::annuleer_dubbele( $hook, array_slice( $wachtend, 1 ) );
+			return;
 		}
 
-		if ( ! as_has_scheduled_action( self::HOOK_CHECK_ABANDONED, array(), self::AS_GROUP ) ) {
-			as_schedule_recurring_action( time() + MINUTE_IN_SECONDS, 15 * MINUTE_IN_SECONDS, self::HOOK_CHECK_ABANDONED, array(), self::AS_GROUP );
+		$mist_sinds = 'wsfm_reeks_mist_' . $hook;
+		if ( ! empty( $wachtend ) || as_has_scheduled_action( $hook, array(), self::AS_GROUP ) ) {
+			if ( false !== get_option( $mist_sinds, false ) ) {
+				delete_option( $mist_sinds );
+			}
+			return;
+		}
+
+		/* Ontbreekt nu. Eerst vastleggen en een volgende keer opnieuw kijken. */
+		$sinds = (int) get_option( $mist_sinds, 0 );
+		if ( ! $sinds ) {
+			add_option( $mist_sinds, time(), '', 'no' );
+			return;
+		}
+		if ( time() - $sinds < 90 ) {
+			return;
+		}
+
+		/* add_option slaagt maar bij een verzoek tegelijk (unieke sleutel). */
+		$slot = 'wsfm_reeks_slot_' . $hook;
+		if ( ! add_option( $slot, time(), '', 'no' ) ) {
+			if ( time() - (int) get_option( $slot, 0 ) < 120 ) {
+				return;
+			}
+			delete_option( $slot );
+			if ( ! add_option( $slot, time(), '', 'no' ) ) {
+				return;
+			}
+		}
+
+		if ( ! as_has_scheduled_action( $hook, array(), self::AS_GROUP ) ) {
+			/* 6e argument = unique (Action Scheduler 3.6+); oudere versies negeren het. */
+			as_schedule_recurring_action( time() + MINUTE_IN_SECONDS, $interval, $hook, array(), self::AS_GROUP, true );
+		}
+		delete_option( $mist_sinds );
+		delete_option( $slot );
+	}
+
+	/**
+	 * Annuleer dubbele wachtende acties. Een geannuleerde terugkerende actie
+	 * plant geen volgende meer in, dus daarmee stopt die hele tweede reeks.
+	 *
+	 * @param string $hook Haak.
+	 * @param int[]  $ids  Te annuleren actie-id's.
+	 */
+	private static function annuleer_dubbele( $hook, $ids ) {
+		if ( ! class_exists( 'ActionScheduler' ) ) {
+			return;
+		}
+		$store = ActionScheduler::store();
+		foreach ( $ids as $id ) {
+			try {
+				$store->cancel_action( (int) $id );
+			} catch ( Exception $e ) {
+				continue;
+			}
+		}
+		if ( function_exists( 'wc_get_logger' ) ) {
+			wc_get_logger()->info( sprintf( 'Dubbele reeks %s opgeruimd: %d actie(s) geannuleerd.', $hook, count( $ids ) ), array( 'source' => 'ws-flow-mailer' ) );
 		}
 	}
 
