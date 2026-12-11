@@ -212,6 +212,30 @@
 		return W.kant === 'beheer' && W.pagina && W.pagina.link ? 'site' : 'pagina';
 	}
 
+	/* Klikt ze in het venster door, dan valt de vlag uit het adres en komen
+	   adminbalk, menu en een tweede Bennie terug. Zelfde domein, dus we halen
+	   ze er na elke navigatie zelf weer uit. */
+	function kaalVenster() {
+		try {
+			var d = el.frame.contentDocument;
+			if (d && d.location && d.location.href !== 'about:blank') {
+				var u = new URL(d.location.href);
+				u.searchParams.delete(W.frame);
+				el.adres.textContent = u.toString();
+				el.nieuwTab.href = u.toString();
+			}
+			if (!d || !d.head || d.getElementById('wss-bennie-venster-stijl')) {
+				return;
+			}
+			var st = d.createElement('style');
+			st.id = 'wss-bennie-venster-stijl';
+			st.textContent = W.vensterCss || '';
+			d.head.appendChild(st);
+		} catch (e) {
+			/* Ander domein: daar kunnen we niet bij. */
+		}
+	}
+
 	function herlaadVoorbeeld() {
 		if (!el.frame) {
 			return;
@@ -268,6 +292,7 @@
 		voorbeeld.appendChild(kop);
 		el.frame = maak('iframe', '');
 		el.frame.title = 'Voorbeeld van de pagina';
+		el.frame.addEventListener('load', kaalVenster);
 		voorbeeld.appendChild(el.frame);
 		v.appendChild(voorbeeld);
 

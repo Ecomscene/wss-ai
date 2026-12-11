@@ -51,7 +51,8 @@ class WSS_AI_Bennie {
 		add_action( 'admin_bar_menu', array( __CLASS__, 'adminbalk' ), 90 );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'laden' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'laden' ) );
-		add_filter( 'show_admin_bar', array( __CLASS__, 'balk_in_venster' ), 99 );
+		add_filter( 'show_admin_bar', array( __CLASS__, 'balk_in_venster' ), PHP_INT_MAX );
+		add_action( 'admin_head', array( __CLASS__, 'beheer_in_venster' ) );
 
 		add_action( 'wp_ajax_wss_ai_bennie_stand', array( __CLASS__, 'ajax_stand' ) );
 		add_action( 'wp_ajax_wss_ai_bennie_vraag', array( __CLASS__, 'ajax_vraag' ) );
@@ -75,6 +76,21 @@ class WSS_AI_Bennie {
 	public static function balk_in_venster( $toon ) {
 		return self::in_venster() ? false : $toon;
 	}
+
+	/**
+	 * In wp-admin laat WordPress de adminbalk altijd zien, en het menu staat er
+	 * ook. In het venster wil je alleen de inhoud: menu en balk staan er al
+	 * omheen (Joey 11-12: anders zie je een dubbel dashboard).
+	 */
+	public static function beheer_in_venster() {
+		if ( ! self::in_venster() ) {
+			return;
+		}
+		echo '<style id="wss-bennie-venster-stijl">' . self::VENSTER_CSS . '</style>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+	}
+
+	/** Wat er in het venster weg moet. bennie.js zet hetzelfde na elke navigatie. */
+	const VENSTER_CSS = 'html,html.wp-toolbar{margin-top:0!important;padding-top:0!important}#wpadminbar,#adminmenumain,#adminmenuback,#adminmenuwrap,#wpfooter,#screen-meta-links,.wss-bennie,.wss-bennie-laag{display:none!important}#wpcontent,#wpfooter{margin-left:0!important}@media screen and (max-width:782px){#wpbody{padding-top:0!important}}';
 
 	/* ---------------- waar je bent ---------------- */
 
@@ -200,6 +216,7 @@ class WSS_AI_Bennie {
 				'kant'     => is_admin() ? 'beheer' : 'voorkant',
 				'pagina'   => self::pagina(),
 				'frame'    => self::FRAME,
+				'vensterCss' => self::VENSTER_CSS,
 				'naam'     => $gebruiker ? $gebruiker->display_name : '',
 				'nieuws'   => $nieuws,
 				'gelezen'  => self::gelezen(),
