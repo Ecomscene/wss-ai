@@ -28,27 +28,32 @@
 #wpadminbar .wss-bennie-balkteller{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;
 	padding:0 5px;background:#d63638;color:#fff;font-size:11px;font-weight:700;text-align:center}
 
-/* Het venster. */
-.wss-bennie-laag{position:fixed;inset:0;z-index:99995;background:rgba(15,23,42,.35)}
-.wss-bennie-laag[hidden]{display:none}
-.wss-bennie-venster{position:fixed;right:18px;bottom:18px;z-index:99996;width:calc(100vw - 36px);max-width:1500px;
-	height:calc(100vh - 36px);max-height:980px;display:flex;background:#fff;border-radius:16px;overflow:hidden;
-	box-shadow:0 24px 70px rgba(0,0,0,.35)}
+/* Het paneel: rechts naast de pagina, die er gewoon naast blijft staan. */
+.wss-bennie-venster{position:fixed;top:0;right:0;bottom:0;z-index:99996;width:400px;display:flex;background:#fff;
+	border-left:1px solid var(--wb-rand);box-shadow:-8px 0 30px rgba(0,0,0,.12)}
 .wss-bennie-venster[hidden]{display:none}
-body.admin-bar .wss-bennie-venster{height:calc(100vh - 32px - 36px)}
-.wss-bennie-venster.is-compact{width:420px;height:min(680px,calc(100vh - 36px))}
-.wss-bennie-venster.is-compact .wss-bennie-voorbeeld{display:none}
+body.admin-bar .wss-bennie-venster,html.wp-toolbar .wss-bennie-venster{top:32px}
+html.wss-bennie-open{margin-right:400px!important}
+html.wss-bennie-open.wp-toolbar{margin-right:0!important}
+html.wss-bennie-open #wpwrap{margin-right:400px;width:auto}
+html.wss-bennie-open .interface-interface-skeleton{right:400px}
+html.wss-bennie-open .wss-bennie-knop{right:422px}
+html.wss-bennie-open .wss-bennie-ballon{display:none}
 
-.wss-bennie-voorbeeld{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;background:#f0f0f1;border-right:1px solid var(--wb-rand)}
-.wss-bennie-voorbeeld-kop{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--wb-rand);font-size:13px;color:var(--wb-mut)}
-.wss-bennie-voorbeeld-kop .wss-bennie-adres{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wss-bennie-voorbeeld iframe{flex:1 1 auto;width:100%;border:0;background:#fff}
-.wss-bennie-tab{border:1px solid var(--wb-rand);background:#fff;border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer;color:var(--wb-tekst)}
-.wss-bennie-tab.is-aan{background:#f0f6fc;border-color:#2271b1;color:#2271b1}
-.wss-bennie-link{color:#2271b1;text-decoration:none;font-size:12px;white-space:nowrap}
+/* Iets aanwijzen op de pagina. */
+html.wss-bennie-kiest, html.wss-bennie-kiest *{cursor:crosshair!important}
+.wss-bennie-kader{position:absolute;z-index:99995;pointer-events:none;border:2px solid #2271b1;border-radius:4px;
+	background:rgba(34,113,177,.08);box-shadow:0 0 0 1px rgba(255,255,255,.8)}
+.wss-bennie-kader[hidden]{display:none}
+.wss-bennie-kader span{position:absolute;top:-22px;left:-2px;background:#2271b1;color:#fff;font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+	padding:4px 6px;border-radius:4px 4px 0 0;white-space:nowrap}
+.wss-bennie-kader span[hidden]{display:none}
+.wss-bennie-gekozen{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding:6px 6px 6px 10px;border-radius:8px;
+	background:#f0f6fc;border:1px solid #c5d9ed;font-size:12px;color:#1d2327}
+.wss-bennie-gekozen[hidden]{display:none}
+.wss-bennie-gekozen span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.wss-bennie-chat{flex:0 0 420px;max-width:100%;display:flex;flex-direction:column;min-height:0;background:#fff}
-.wss-bennie-venster.is-compact .wss-bennie-chat{flex:1 1 auto}
+.wss-bennie-chat{flex:1 1 auto;max-width:100%;display:flex;flex-direction:column;min-height:0;background:#fff}
 .wss-bennie-chatkop{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--wb-rand)}
 .wss-bennie-chatkop img{width:38px;height:38px;border-radius:50%;flex:0 0 auto}
 .wss-bennie-chatkop strong{display:block;font-size:15px;line-height:1.2}
@@ -102,8 +107,10 @@ body.admin-bar .wss-bennie-venster{height:calc(100vh - 32px - 36px)}
 .wss-bennie-bron img{width:44px;height:44px;object-fit:cover;border-radius:4px}
 .wss-bennie-bron.is-gekozen{border-color:#2271b1}
 
+@media (max-width:782px){
+	body.admin-bar .wss-bennie-venster,html.wp-toolbar .wss-bennie-venster{top:46px}
+}
 @media (max-width:900px){
-	.wss-bennie-venster{right:0;bottom:0;width:100vw;height:100vh;max-height:none;border-radius:0}
-	.wss-bennie-voorbeeld{display:none}
-	.wss-bennie-chat{flex:1 1 auto}
+	.wss-bennie-venster{width:100vw}
+	html.wss-bennie-open,html.wss-bennie-open #wpwrap{margin-right:0!important}
 }

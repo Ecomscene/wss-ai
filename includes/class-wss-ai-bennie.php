@@ -40,9 +40,6 @@ class WSS_AI_Bennie {
 	/** Het nieuws van Webshopschool, even onthouden. */
 	const NIEUWS = 'wss_ai_bennie_nieuws';
 
-	/** In dit venster draait de pagina zelf; daar hoort geen tweede Bennie in. */
-	const FRAME = 'wss_bennie_frame';
-
 	public static function init() {
 		/* Staat de module uit, dan haken we nergens aan. Zie de fotostudio. */
 		if ( ! WSS_AI_Koppeling::module_aan( 'bennie' ) ) {
@@ -51,8 +48,6 @@ class WSS_AI_Bennie {
 		add_action( 'admin_bar_menu', array( __CLASS__, 'adminbalk' ), 90 );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'laden' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'laden' ) );
-		add_filter( 'show_admin_bar', array( __CLASS__, 'balk_in_venster' ), PHP_INT_MAX );
-		add_action( 'admin_head', array( __CLASS__, 'beheer_in_venster' ) );
 
 		add_action( 'wp_ajax_wss_ai_bennie_stand', array( __CLASS__, 'ajax_stand' ) );
 		add_action( 'wp_ajax_wss_ai_bennie_vraag', array( __CLASS__, 'ajax_vraag' ) );
@@ -66,31 +61,6 @@ class WSS_AI_Bennie {
 	public static function mag() {
 		return is_user_logged_in() && current_user_can( 'manage_options' ) && WSS_AI_Koppeling::is_actief();
 	}
-
-	/** Draaien we in het voorbeeldvenster van Bennie zelf? */
-	private static function in_venster() {
-		return isset( $_GET[ self::FRAME ] ); // phpcs:ignore WordPress.Security.NonceVerification
-	}
-
-	/** In het voorbeeldvenster geen adminbalk: die staat al buiten het venster. */
-	public static function balk_in_venster( $toon ) {
-		return self::in_venster() ? false : $toon;
-	}
-
-	/**
-	 * In wp-admin laat WordPress de adminbalk altijd zien, en het menu staat er
-	 * ook. In het venster wil je alleen de inhoud: menu en balk staan er al
-	 * omheen (Joey 11-12: anders zie je een dubbel dashboard).
-	 */
-	public static function beheer_in_venster() {
-		if ( ! self::in_venster() ) {
-			return;
-		}
-		echo '<style id="wss-bennie-venster-stijl">' . self::VENSTER_CSS . '</style>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput
-	}
-
-	/** Wat er in het venster weg moet. bennie.js zet hetzelfde na elke navigatie. */
-	const VENSTER_CSS = 'html,html.wp-toolbar{margin-top:0!important;padding-top:0!important}#wpadminbar,#adminmenumain,#adminmenuback,#adminmenuwrap,#wpfooter,#screen-meta-links,.wss-bennie,.wss-bennie-laag{display:none!important}#wpcontent,#wpfooter{margin-left:0!important}@media screen and (max-width:782px){#wpbody{padding-top:0!important}}';
 
 	/* ---------------- waar je bent ---------------- */
 
@@ -142,7 +112,7 @@ class WSS_AI_Bennie {
 			. ( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '' );
 
 		return array(
-			'url'     => remove_query_arg( array( '_wpnonce', self::FRAME ), $url ),
+			'url'     => remove_query_arg( array( '_wpnonce' ), $url ),
 			'titel'   => wp_strip_all_tags( (string) $titel ),
 			'soort'   => (string) $soort,
 			'post_id' => $id,
@@ -176,7 +146,7 @@ class WSS_AI_Bennie {
 	/* ---------------- de knop en het icoon ---------------- */
 
 	public static function adminbalk( $balk ) {
-		if ( is_admin() || self::in_venster() || ! self::mag() ) {
+		if ( is_admin() || ! self::mag() ) {
 			return;
 		}
 		$nieuw = self::aantal_nieuw();
@@ -193,7 +163,7 @@ class WSS_AI_Bennie {
 	}
 
 	public static function laden() {
-		if ( self::in_venster() || ! self::mag() ) {
+		if ( ! self::mag() ) {
 			return;
 		}
 		/* Op de voorkant alleen met een adminbalk: daar zit de knop. */
@@ -215,8 +185,6 @@ class WSS_AI_Bennie {
 				'avatar'   => $url . 'bennie.jpg',
 				'kant'     => is_admin() ? 'beheer' : 'voorkant',
 				'pagina'   => self::pagina(),
-				'frame'    => self::FRAME,
-				'vensterCss' => self::VENSTER_CSS,
 				'naam'     => $gebruiker ? $gebruiker->display_name : '',
 				'nieuws'   => $nieuws,
 				'gelezen'  => self::gelezen(),
@@ -316,6 +284,7 @@ class WSS_AI_Bennie {
 					'post_id' => isset( $pagina['post_id'] ) ? absint( $pagina['post_id'] ) : 0,
 					'kant'    => isset( $pagina['kant'] ) && 'beheer' === $pagina['kant'] ? 'beheer' : 'voorkant',
 					'scherm'  => isset( $pagina['scherm'] ) ? sanitize_key( $pagina['scherm'] ) : '',
+					'element' => self::element( isset( $pagina['element'] ) ? $pagina['element'] : null ),
 				),
 			),
 			20
@@ -330,6 +299,34 @@ class WSS_AI_Bennie {
 			);
 		}
 		wp_send_json_success( $uit );
+	}
+
+	/**
+	 * Het stuk van de pagina dat ze heeft aangeklikt. Wat de browser meestuurt is
+	 * gegevens: alleen tekst, ingekort, zonder HTML die iets kan doen.
+	 */
+	private static function element( $e ) {
+		if ( ! is_array( $e ) ) {
+			return null;
+		}
+		$t = function ( $k, $max ) use ( $e ) {
+			return isset( $e[ $k ] ) && is_scalar( $e[ $k ] ) ? mb_substr( sanitize_text_field( (string) $e[ $k ] ), 0, $max ) : '';
+		};
+		$uit = array(
+			'soort'          => $t( 'soort', 40 ),
+			'tag'            => $t( 'tag', 20 ),
+			'tekst'          => isset( $e['tekst'] ) && is_scalar( $e['tekst'] ) ? mb_substr( sanitize_textarea_field( (string) $e['tekst'] ), 0, 600 ) : '',
+			'selector'       => $t( 'selector', 300 ),
+			'elementor_id'   => $t( 'elementor_id', 20 ),
+			'elementor_type' => $t( 'elementor_type', 60 ),
+			'elementor_doc'  => isset( $e['elementor_doc'] ) ? absint( $e['elementor_doc'] ) : 0,
+			'beeld'          => isset( $e['beeld'] ) ? esc_url_raw( (string) $e['beeld'] ) : '',
+			'link'           => isset( $e['link'] ) ? esc_url_raw( (string) $e['link'] ) : '',
+			'kop'            => $t( 'kop', 200 ),
+			'html'           => isset( $e['html'] ) && is_scalar( $e['html'] ) ? mb_substr( (string) $e['html'], 0, 1500 ) : '',
+		);
+		$uit = array_filter( $uit );
+		return $uit ? $uit : null;
 	}
 
 	public static function ajax_antwoord() {

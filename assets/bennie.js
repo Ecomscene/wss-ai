@@ -1,11 +1,16 @@
 /*
- * Werken met Bennie: het venster.
+ * Werken met Bennie: het paneel.
  *
- * Links de pagina waar je stond (in een iframe, zodat je het resultaat ziet),
- * rechts de chat. Een vraag gaat via admin-ajax naar Webshopschool; daar doet
- * Bennie het werk en dit script vraagt om de paar seconden hoe het ervoor
- * staat. Sluit je het venster, dan werkt Bennie gewoon door: bij het opnieuw
- * openen pakt het script de lopende vraag weer op.
+ * Een chatpaneel rechts naast de pagina waar je bent; de pagina zelf blijft
+ * gewoon bruikbaar (Joey 11-12: geen venster met de pagina er nog eens in).
+ * Op de voorkant kun je een stuk van de pagina aanklikken; dat gaat mee als
+ * "dit" bij je vraag. Het paneel blijft open als je naar een andere pagina
+ * gaat (sessionStorage) en haalt het gesprek dan opnieuw op.
+ *
+ * Een vraag gaat via admin-ajax naar Webshopschool; daar doet Bennie het werk
+ * en dit script vraagt om de paar seconden hoe het ervoor staat. Sluit je het
+ * paneel, dan werkt Bennie gewoon door: bij het opnieuw openen pakt het script
+ * de lopende vraag weer op.
  *
  * Geen jQuery en geen bouwstap: dit draait ook op de voorkant van de winkel,
  * met een thema waar we niets van weten.
@@ -26,8 +31,11 @@
 		bezigSinds: 0,
 		klok: null,
 		bron: 0,
-		beeldBezig: false
+		beeldBezig: false,
+		kiezen: false,
+		element: null
 	};
+	var OPEN = 'wssBennieOpen';
 	var el = {};
 
 	/* ---------------- kleine hulpjes ---------------- */
@@ -144,7 +152,7 @@
 			knop.style.backgroundImage = 'url("' + W.avatar + '")';
 			el.teller = maak('span', 'wss-bennie-teller', '0');
 			knop.appendChild(el.teller);
-			knop.addEventListener('click', openen);
+			knop.addEventListener('click', function () { if (staat.open) { sluiten(); } else { openen(); } });
 			document.body.appendChild(knop);
 			el.knop = knop;
 
@@ -173,130 +181,31 @@
 		if (balkLink) {
 			balkLink.addEventListener('click', function (e) {
 				e.preventDefault();
-				openen();
+				if (staat.open) {
+					sluiten();
+				} else {
+					openen();
+				}
 			});
 		}
 		zetTellers();
-	}
-
-	/* ---------------- het venster ---------------- */
-
-	function voorbeeldAdres(soort) {
-		var p = W.pagina || {};
-		var basis = soort === 'site' && p.link ? p.link : (p.url || window.location.href);
-		try {
-			var u = new URL(basis, window.location.href);
-			u.searchParams.set(W.frame, '1');
-			return u.toString();
-		} catch (e) {
-			return basis;
+		/* Stond het paneel open op de vorige pagina, dan hier ook. */
+		var wasOpen = false;
+		try { wasOpen = sessionStorage.getItem(OPEN) === '1'; } catch (e) { /* privé venster */ }
+		if (wasOpen) {
+			openen();
 		}
 	}
 
-	function zetVoorbeeld(soort) {
-		el.frame.src = voorbeeldAdres(soort);
-		staat.voorbeeld = soort;
-		var p = W.pagina || {};
-		var adres = soort === 'site' && p.link ? p.link : (p.url || window.location.href);
-		el.adres.textContent = adres;
-		el.nieuwTab.href = adres;
-		[].forEach.call(el.tabs.querySelectorAll('.wss-bennie-tab'), function (t) {
-			t.classList.toggle('is-aan', t.getAttribute('data-soort') === soort);
-		});
-	}
-
-	/* Staat ze in wp-admin op een bewerkscherm, dan laten we de pagina zien
-	   zoals een bezoeker hem ziet: een tweede bewerkscherm in het venster is
-	   verwarrend, en daar zie je een wijziging van Bennie niet aan. */
-	function standaardVoorbeeld() {
-		return W.kant === 'beheer' && W.pagina && W.pagina.link ? 'site' : 'pagina';
-	}
-
-	/* Klikt ze in het venster door, dan valt de vlag uit het adres en komen
-	   adminbalk, menu en een tweede Bennie terug. Zelfde domein, dus we halen
-	   ze er na elke navigatie zelf weer uit. */
-	function kaalVenster() {
-		try {
-			var d = el.frame.contentDocument;
-			if (d && d.location && d.location.href !== 'about:blank') {
-				var u = new URL(d.location.href);
-				u.searchParams.delete(W.frame);
-				el.adres.textContent = u.toString();
-				el.nieuwTab.href = u.toString();
-			}
-			if (!d || !d.head || d.getElementById('wss-bennie-venster-stijl')) {
-				return;
-			}
-			var st = d.createElement('style');
-			st.id = 'wss-bennie-venster-stijl';
-			st.textContent = W.vensterCss || '';
-			d.head.appendChild(st);
-		} catch (e) {
-			/* Ander domein: daar kunnen we niet bij. */
-		}
-	}
-
-	function herlaadVoorbeeld() {
-		if (!el.frame) {
-			return;
-		}
-		try {
-			el.frame.contentWindow.location.reload();
-		} catch (e) {
-			el.frame.src = el.frame.src;
-		}
-	}
+	/* ---------------- het paneel ---------------- */
 
 	function bouwVenster() {
 		var p = W.pagina || {};
-		el.laag = maak('div', 'wss-bennie-laag');
-		el.laag.hidden = true;
-		el.laag.addEventListener('click', sluiten);
-
 		var v = maak('div', 'wss-bennie-venster wss-bennie');
 		v.hidden = true;
-		v.setAttribute('role', 'dialog');
+		v.setAttribute('role', 'complementary');
 		v.setAttribute('aria-label', 'Werken met Bennie');
-		if (window.localStorage && localStorage.getItem('wssBennieCompact') === '1') {
-			v.classList.add('is-compact');
-		}
 
-		/* Links: de pagina. */
-		var voorbeeld = maak('div', 'wss-bennie-voorbeeld');
-		var kop = maak('div', 'wss-bennie-voorbeeld-kop');
-		el.tabs = maak('span', '');
-		var tabPagina = maak('button', 'wss-bennie-tab', 'Deze pagina');
-		tabPagina.type = 'button';
-		tabPagina.setAttribute('data-soort', 'pagina');
-		tabPagina.addEventListener('click', function () { zetVoorbeeld('pagina'); });
-		el.tabs.appendChild(tabPagina);
-		if (W.kant === 'beheer' && p.link) {
-			var tabSite = maak('button', 'wss-bennie-tab', 'Op de site');
-			tabSite.type = 'button';
-			tabSite.setAttribute('data-soort', 'site');
-			tabSite.addEventListener('click', function () { zetVoorbeeld('site'); });
-			el.tabs.appendChild(document.createTextNode(' '));
-			el.tabs.appendChild(tabSite);
-		}
-		kop.appendChild(el.tabs);
-		el.adres = maak('span', 'wss-bennie-adres');
-		kop.appendChild(el.adres);
-		var vernieuw = maak('button', 'wss-bennie-tab', 'Vernieuwen');
-		vernieuw.type = 'button';
-		vernieuw.addEventListener('click', herlaadVoorbeeld);
-		kop.appendChild(vernieuw);
-		el.nieuwTab = maak('a', 'wss-bennie-link', 'Nieuw tabblad');
-		el.nieuwTab.target = '_blank';
-		el.nieuwTab.rel = 'noopener';
-		kop.appendChild(el.nieuwTab);
-		voorbeeld.appendChild(kop);
-		el.frame = maak('iframe', '');
-		el.frame.title = 'Voorbeeld van de pagina';
-		el.frame.addEventListener('load', kaalVenster);
-		voorbeeld.appendChild(el.frame);
-		v.appendChild(voorbeeld);
-
-		/* Rechts: de chat. */
 		var chat = maak('div', 'wss-bennie-chat');
 		var chatkop = maak('div', 'wss-bennie-chatkop');
 		var foto = maak('img', '');
@@ -308,20 +217,6 @@
 		el.ondertitel = maak('span', '', p.titel ? 'Bij: ' + p.titel : 'Werken met Bennie');
 		titel.appendChild(el.ondertitel);
 		chatkop.appendChild(titel);
-		var compact = maak('button', 'wss-bennie-ikoon', '⇔');
-		compact.type = 'button';
-		compact.title = 'Pagina tonen of verbergen';
-		compact.addEventListener('click', function () {
-			var aan = !v.classList.contains('is-compact');
-			v.classList.toggle('is-compact', aan);
-			if (window.localStorage) {
-				localStorage.setItem('wssBennieCompact', aan ? '1' : '0');
-			}
-			if (!aan && !el.frame.src) {
-				zetVoorbeeld(standaardVoorbeeld());
-			}
-		});
-		chatkop.appendChild(compact);
 		var dicht = maak('button', 'wss-bennie-ikoon', '×');
 		dicht.type = 'button';
 		dicht.title = 'Sluiten';
@@ -339,8 +234,21 @@
 		chat.appendChild(el.melding);
 
 		var invoer = maak('div', 'wss-bennie-invoer');
+		el.gereedschap = maak('div', 'wss-bennie-gereedschap');
+		if (W.kant === 'voorkant') {
+			el.kiesKnop = maak('button', 'wss-bennie-actie', 'Klik iets aan op de pagina');
+			el.kiesKnop.type = 'button';
+			el.kiesKnop.title = 'Wijs aan waar je vraag over gaat';
+			el.kiesKnop.addEventListener('click', function () {
+				if (staat.kiezen) {
+					stopKiezen();
+				} else {
+					startKiezen();
+				}
+			});
+			el.gereedschap.appendChild(el.kiesKnop);
+		}
 		if (p.product) {
-			el.gereedschap = maak('div', 'wss-bennie-gereedschap');
 			var beeldKnop = maak('button', 'wss-bennie-actie', 'Afbeelding genereren');
 			beeldKnop.type = 'button';
 			beeldKnop.addEventListener('click', function () {
@@ -350,7 +258,13 @@
 				}
 			});
 			el.gereedschap.appendChild(beeldKnop);
-			invoer.appendChild(el.gereedschap);
+		}
+		el.gereedschap.hidden = !el.gereedschap.children.length;
+		invoer.appendChild(el.gereedschap);
+		el.gekozen = maak('div', 'wss-bennie-gekozen');
+		el.gekozen.hidden = true;
+		invoer.appendChild(el.gekozen);
+		if (p.product) {
 			invoer.appendChild(bouwBeeldvak(p));
 		}
 		var rij = maak('div', 'wss-bennie-rij');
@@ -377,15 +291,210 @@
 		chat.appendChild(invoer);
 
 		v.appendChild(chat);
-		document.body.appendChild(el.laag);
 		document.body.appendChild(v);
 		el.venster = v;
 
-		document.addEventListener('keydown', function (e) {
-			if (e.key === 'Escape' && staat.open) {
-				sluiten();
+		window.addEventListener('resize', function () {
+			if (!staat.kiezen && staat.elementNode) {
+				zetKader(staat.elementNode, 'Gekozen');
 			}
 		});
+		document.addEventListener('keydown', function (e) {
+			if (e.key === 'Escape' && staat.kiezen) {
+				stopKiezen();
+			}
+		});
+	}
+
+	/* ---------------- iets aanklikken op de pagina ---------------- */
+
+	function vanOns(n) {
+		return !n || !n.closest || !!n.closest('.wss-bennie, #wpadminbar, .wss-bennie-kader');
+	}
+
+	function kader() {
+		if (!el.kader) {
+			el.kader = maak('div', 'wss-bennie-kader');
+			el.kaderLabel = maak('span', '');
+			el.kader.appendChild(el.kaderLabel);
+			document.body.appendChild(el.kader);
+		}
+		return el.kader;
+	}
+
+	function zetKader(n, label) {
+		var k = kader();
+		if (!n) {
+			k.hidden = true;
+			return;
+		}
+		var r = n.getBoundingClientRect();
+		k.hidden = false;
+		k.style.top = (r.top + window.scrollY) + 'px';
+		k.style.left = (r.left + window.scrollX) + 'px';
+		k.style.width = r.width + 'px';
+		k.style.height = r.height + 'px';
+		el.kaderLabel.textContent = label || '';
+		el.kaderLabel.hidden = !label;
+	}
+
+	/* Een los woord in een kop is te klein; neem het blok waar het in staat. */
+	function goedDoel(n) {
+		var t = n;
+		while (t && t !== document.body && /^(SPAN|B|STRONG|EM|I|SMALL|SVG|PATH|USE|BR)$/i.test(t.tagName)) {
+			t = t.parentElement;
+		}
+		return t || n;
+	}
+
+	function soortVan(n) {
+		var tag = n.tagName.toLowerCase();
+		if (/^h[1-6]$/.test(tag)) { return 'Kop'; }
+		if (tag === 'img' || tag === 'picture') { return 'Afbeelding'; }
+		if (tag === 'a' || tag === 'button') { return 'Knop of link'; }
+		if (tag === 'p') { return 'Tekst'; }
+		if (n.closest('.product, .type-product')) { return 'Product'; }
+		var ew = n.closest('.elementor-widget');
+		if (ew && ew.getAttribute('data-widget_type')) {
+			return 'Blok (' + ew.getAttribute('data-widget_type').split('.')[0] + ')';
+		}
+		return 'Blok';
+	}
+
+	function selectorVan(n) {
+		var delen = [];
+		var t = n;
+		while (t && t.nodeType === 1 && t !== document.body && delen.length < 6) {
+			if (t.id && !/^\d/.test(t.id)) {
+				delen.unshift('#' + CSS.escape(t.id));
+				break;
+			}
+			var deel = t.tagName.toLowerCase();
+			var klassen = [].filter.call(t.classList, function (c) { return !/^(is-|has-|wss-bennie)/.test(c) && c.length < 40; }).slice(0, 2);
+			if (klassen.length) {
+				deel += '.' + klassen.map(function (c) { return CSS.escape(c); }).join('.');
+			}
+			var ouder = t.parentElement;
+			if (ouder) {
+				var zelfde = [].filter.call(ouder.children, function (c) { return c.tagName === t.tagName; });
+				if (zelfde.length > 1) {
+					deel += ':nth-of-type(' + (zelfde.indexOf(t) + 1) + ')';
+				}
+			}
+			delen.unshift(deel);
+			t = ouder;
+		}
+		return delen.join(' > ');
+	}
+
+	function kopBij(n) {
+		var h = /^H[1-6]$/.test(n.tagName) ? null : (n.closest('section, article, .elementor-section, .e-con') || document.body).querySelector('h1, h2, h3');
+		return h ? h.textContent.trim().slice(0, 150) : '';
+	}
+
+	function beschrijf(n) {
+		var ew = n.closest('.elementor-element[data-id]');
+		var doc = n.closest('[data-elementor-id]');
+		var img = n.tagName === 'IMG' ? n : n.querySelector('img');
+		var a = n.closest('a');
+		var tekst = (n.innerText || n.textContent || '').replace(/\s+\n/g, '\n').trim();
+		return {
+			soort: soortVan(n),
+			tag: n.tagName.toLowerCase(),
+			tekst: tekst.slice(0, 600),
+			selector: selectorVan(n),
+			elementor_id: ew ? ew.getAttribute('data-id') : '',
+			elementor_type: ew ? (ew.getAttribute('data-widget_type') || ew.getAttribute('data-element_type') || '') : '',
+			elementor_doc: doc ? parseInt(doc.getAttribute('data-elementor-id'), 10) || 0 : 0,
+			beeld: img ? (img.currentSrc || img.src || '') : '',
+			link: a ? a.href : '',
+			kop: kopBij(n),
+			html: n.outerHTML.slice(0, 1500)
+		};
+	}
+
+	function opBeweeg(e) {
+		var n = e.target;
+		if (vanOns(n)) {
+			zetKader(null);
+			return;
+		}
+		n = goedDoel(n);
+		zetKader(n, soortVan(n));
+	}
+
+	function opKlik(e) {
+		var n = e.target;
+		if (vanOns(n)) {
+			return;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+		n = goedDoel(n);
+		staat.element = beschrijf(n);
+		staat.elementNode = n;
+		stopKiezen();
+		toonGekozen();
+		el.tekst.focus();
+	}
+
+	function blokkeer(e) {
+		if (!vanOns(e.target)) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	}
+
+	function startKiezen() {
+		staat.kiezen = true;
+		document.documentElement.classList.add('wss-bennie-kiest');
+		el.kiesKnop.textContent = 'Stop met aanwijzen';
+		el.kiesKnop.classList.add('is-hoofd');
+		document.addEventListener('mouseover', opBeweeg, true);
+		document.addEventListener('click', opKlik, true);
+		document.addEventListener('mousedown', blokkeer, true);
+		document.addEventListener('submit', blokkeer, true);
+	}
+
+	function stopKiezen() {
+		staat.kiezen = false;
+		document.documentElement.classList.remove('wss-bennie-kiest');
+		if (el.kiesKnop) {
+			el.kiesKnop.textContent = 'Klik iets aan op de pagina';
+			el.kiesKnop.classList.remove('is-hoofd');
+		}
+		document.removeEventListener('mouseover', opBeweeg, true);
+		document.removeEventListener('click', opKlik, true);
+		document.removeEventListener('mousedown', blokkeer, true);
+		document.removeEventListener('submit', blokkeer, true);
+		if (staat.elementNode && document.body.contains(staat.elementNode)) {
+			zetKader(staat.elementNode, 'Gekozen');
+		} else {
+			zetKader(null);
+		}
+	}
+
+	function toonGekozen() {
+		el.gekozen.textContent = '';
+		var e = staat.element;
+		if (!e) {
+			el.gekozen.hidden = true;
+			zetKader(null);
+			return;
+		}
+		var wat = e.soort + (e.tekst ? ': "' + e.tekst.split('\n')[0].slice(0, 60) + (e.tekst.length > 60 ? '…' : '') + '"' : '');
+		el.gekozen.appendChild(maak('span', '', 'Gaat over ' + wat));
+		var weg = maak('button', 'wss-bennie-ikoon', '×');
+		weg.type = 'button';
+		weg.title = 'Niet meer over dit stuk';
+		weg.addEventListener('click', function () {
+			staat.element = null;
+			staat.elementNode = null;
+			toonGekozen();
+		});
+		el.gekozen.appendChild(weg);
+		el.gekozen.hidden = false;
+		zetKader(staat.elementNode, 'Gekozen');
 	}
 
 	function bouwBeeldvak(p) {
@@ -438,11 +547,9 @@
 			bouwVenster();
 		}
 		staat.open = true;
-		el.laag.hidden = false;
 		el.venster.hidden = false;
-		if (!el.frame.src && !el.venster.classList.contains('is-compact')) {
-			zetVoorbeeld(standaardVoorbeeld());
-		}
+		document.documentElement.classList.add('wss-bennie-open');
+		try { sessionStorage.setItem(OPEN, '1'); } catch (e) { /* privé venster */ }
 		if (!staat.geladen) {
 			laadStand();
 		}
@@ -451,33 +558,13 @@
 
 	function sluiten() {
 		staat.open = false;
-		el.laag.hidden = true;
+		stopKiezen();
+		staat.element = null;
+		staat.elementNode = null;
+		toonGekozen();
 		el.venster.hidden = true;
-		/* Heeft Bennie iets veranderd, dan is wat er achter het venster staat
-		   verouderd. Op de voorkant laden we opnieuw; in wp-admin niet zomaar,
-		   want daar kan een half ingevuld formulier staan. Dan een melding. */
-		if (staat.gewijzigd) {
-			if (W.kant === 'voorkant') {
-				window.location.reload();
-				return;
-			}
-			toonPaginaMelding();
-		}
-	}
-
-	function toonPaginaMelding() {
-		if (document.getElementById('wss-bennie-paginamelding')) {
-			return;
-		}
-		var m = maak('div', 'wss-bennie notice notice-warning');
-		m.id = 'wss-bennie-paginamelding';
-		m.style.cssText = 'position:fixed;left:50%;top:44px;transform:translateX(-50%);z-index:99994;padding:10px 14px;background:#fff;border-left:4px solid #dba617;box-shadow:0 4px 18px rgba(0,0,0,.15)';
-		m.appendChild(document.createTextNode('Bennie heeft iets aangepast. Vernieuw deze pagina voordat je zelf iets opslaat, anders zet je zijn wijziging terug. '));
-		var knop = maak('button', 'button button-primary', 'Nu vernieuwen');
-		knop.type = 'button';
-		knop.addEventListener('click', function () { window.location.reload(); });
-		m.appendChild(knop);
-		document.body.appendChild(m);
+		document.documentElement.classList.remove('wss-bennie-open');
+		try { sessionStorage.removeItem(OPEN); } catch (e) { /* privé venster */ }
 	}
 
 	/* ---------------- het gesprek ---------------- */
@@ -572,7 +659,7 @@
 		}
 		var s = Math.round((Date.now() - staat.bezigSinds) / 1000);
 		var t = s < 60 ? s + ' s' : Math.floor(s / 60) + ' min';
-		el.bezigTekst.textContent = 'Bennie is bezig (' + t + ')' + (s > 45 ? '. Je mag dit venster sluiten, ik werk door.' : '');
+		el.bezigTekst.textContent = 'Bennie is bezig (' + t + ')' + (s > 45 ? '. Je mag het paneel sluiten of verder klikken, ik werk door.' : '');
 	}
 
 	function versturen() {
@@ -582,10 +669,14 @@
 		}
 		el.tekst.value = '';
 		el.tekst.style.height = 'auto';
-		bericht('zij', tekst, { op: new Date().toISOString() });
+		var pagina = Object.assign({}, W.pagina || {});
+		if (staat.element) {
+			pagina.element = staat.element;
+		}
+		bericht('zij', staat.element ? tekst + '\n(over: ' + staat.element.soort + ')' : tekst, { op: new Date().toISOString() });
 		staat.bezigSinds = Date.now();
 		bezig(true);
-		vraag('vraag', { tekst: tekst, pagina: JSON.stringify(W.pagina || {}) }).then(function (r) {
+		vraag('vraag', { tekst: tekst, pagina: JSON.stringify(pagina) }).then(function (r) {
 			if (r && r.success && r.data && r.data.id) {
 				volg(r.data.id);
 				return;
@@ -622,7 +713,7 @@
 						return;
 					}
 					klaar();
-					bericht('bennie', 'Ik kan even niet zien hoe ver ik ben. Open dit venster straks opnieuw, dan zie je mijn antwoord.', { fout: true });
+					bericht('bennie', 'Ik kan even niet zien hoe ver ik ben. Open het paneel straks opnieuw, dan zie je mijn antwoord.', { fout: true });
 					return;
 				}
 				fouten = 0;
@@ -648,17 +739,20 @@
 		bezig(false);
 	}
 
+	/* Heeft Bennie iets veranderd, dan is de pagina naast het paneel verouderd.
+	   Niet zomaar herladen: in wp-admin kan een half ingevuld formulier staan,
+	   en op de voorkant wil ze misschien eerst zijn antwoord lezen. Het paneel
+	   blijft na het herladen open met het gesprek erin. */
 	function gewijzigd() {
 		staat.gewijzigd = true;
-		herlaadVoorbeeld();
-		if (W.kant === 'beheer') {
-			el.melding.textContent = 'Ik heb iets op je site aangepast. Vernieuw deze pagina voordat je zelf iets opslaat.';
-			var knop = maak('button', 'wss-bennie-actie', 'Nu vernieuwen');
-			knop.type = 'button';
-			knop.addEventListener('click', function () { window.location.reload(); });
-			el.melding.appendChild(knop);
-			el.melding.hidden = false;
-		}
+		el.melding.textContent = W.kant === 'beheer'
+			? 'Ik heb iets op je site aangepast. Vernieuw deze pagina voordat je zelf iets opslaat.'
+			: 'Ik heb iets op je site aangepast. Vernieuw de pagina om het te zien.';
+		var knop = maak('button', 'wss-bennie-actie', 'Nu vernieuwen');
+		knop.type = 'button';
+		knop.addEventListener('click', function () { window.location.reload(); });
+		el.melding.appendChild(knop);
+		el.melding.hidden = false;
 	}
 
 	/* ---------------- een afbeelding maken ---------------- */
