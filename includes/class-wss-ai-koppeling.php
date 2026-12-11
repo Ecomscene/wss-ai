@@ -54,7 +54,7 @@ class WSS_AI_Koppeling {
 	 * iets kapot lijkt. tools/check-modules.php telt na dat elke naam die in de
 	 * code wordt opgevraagd hier ook echt in staat.
 	 */
-	const MODULES = array( 'teksten', 'afbeeldingen', 'voorraad', 'nieuwsbrief', 'seoplan', 'verzoeken', 'upgrades', 'postcode', 'blackfriday' );
+	const MODULES = array( 'teksten', 'afbeeldingen', 'voorraad', 'nieuwsbrief', 'seoplan', 'verzoeken', 'upgrades', 'postcode', 'blackfriday', 'bennie' );
 
 	/**
 	 * Onderdelen die UIT staan tot Webshopschool ze aanzet.
@@ -82,8 +82,11 @@ class WSS_AI_Koppeling {
 	 *
 	 * Black Friday staat er ook in: dat is voor maandklanten, niet voor
 	 * proefperiodes (Joey, 19-11-2026).
+	 *
+	 * Bennie (Werken met Bennie) ook: die werkt op de live shop, en gaat eerst
+	 * alleen bij Softie aan (Joey, 11-12-2026).
 	 */
-	const OPTIN = array( 'teksten', 'afbeeldingen', 'voorraad', 'nieuwsbrief', 'seoplan', 'verzoeken', 'postcode', 'blackfriday' );
+	const OPTIN = array( 'teksten', 'afbeeldingen', 'voorraad', 'nieuwsbrief', 'seoplan', 'verzoeken', 'postcode', 'blackfriday', 'bennie' );
 
 	/**
 	 * De paden die op het eigen ChatGPT van de winkel kunnen lopen. Zie

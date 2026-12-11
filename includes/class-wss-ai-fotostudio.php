@@ -429,7 +429,7 @@ class WSS_AI_Fotostudio {
 	 * gaat het origineel mee zolang dat binnen de perken blijft; een foutmelding
 	 * over een ontbrekende beeldbibliotheek helpt de winkelier niet.
 	 */
-	private static function beeld_klaar( $attachment_id ) {
+	public static function beeld_klaar( $attachment_id ) {
 		$pad = get_attached_file( $attachment_id );
 		if ( ! $pad || ! file_exists( $pad ) ) {
 			return null;
