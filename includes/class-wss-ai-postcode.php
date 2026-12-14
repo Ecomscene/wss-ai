@@ -48,8 +48,15 @@ class WSS_AI_Postcode {
 	const BLOK_NR   = 'wss-ai/huisnummer';
 	const BLOK_TOEV = 'wss-ai/toevoeging';
 
-	/** Postcode.tech kent alleen Nederlandse adressen. */
+	/** Postcode.tech kent alleen Nederlandse adressen: alleen daar zoeken we op. */
 	const LANDEN = array( 'NL' );
+
+	/**
+	 * Waar het huisnummer een eigen, verplicht veld krijgt. Ook in België, zonder
+	 * opzoeken: daar kwam bij Darthoek op 14-12-2026 een bestelling binnen met
+	 * alleen "Moutmolen" als adres.
+	 */
+	const VELD_LANDEN = array( 'NL', 'BE' );
 
 	/** Hoeveel opzoekingen één bezoeker per tien minuten mag doen. */
 	const PER_IP = 40;
@@ -146,8 +153,8 @@ class WSS_AI_Postcode {
 	 * Huisnummer en toevoeging erbij, voor factuur- en verzendadres.
 	 *
 	 * Niet verplicht in de definitie: WooCommerce zou dat dan ook eisen van een
-	 * Belgische klant, en van een snelle betaalknop die deze velden nooit
-	 * meestuurt. De controle doen we zelf, alleen voor Nederland en alleen als
+	 * Duitse klant, en van een snelle betaalknop die deze velden nooit
+	 * meestuurt. De controle doen we zelf, alleen voor VELD_LANDEN en alleen als
 	 * het formulier ze echt had.
 	 */
 	public static function velden( $velden ) {
@@ -190,16 +197,25 @@ class WSS_AI_Postcode {
 		if ( ! is_array( $locale ) || ! self::actief() || ! self::op_afrekenen() ) {
 			return $locale;
 		}
-		foreach ( self::LANDEN as $land ) {
+		foreach ( self::VELD_LANDEN as $land ) {
 			$nu = isset( $locale[ $land ] ) && is_array( $locale[ $land ] ) ? $locale[ $land ] : array();
 
-			$nu['postcode']            = array_merge( isset( $nu['postcode'] ) ? (array) $nu['postcode'] : array(), array( 'priority' => 42 ) );
-			$nu['house_number']        = array( 'hidden' => false, 'required' => true, 'priority' => 44, 'label' => __( 'Huisnummer', 'wss-ai' ) );
-			$nu['house_number_suffix'] = array( 'hidden' => false, 'required' => false, 'priority' => 46, 'label' => __( 'Toevoeging', 'wss-ai' ) );
+			if ( in_array( $land, self::LANDEN, true ) ) {
+				/* Hier zoeken we op: postcode en huisnummer eerst, de straat volgt. */
+				$nu['postcode']            = array_merge( isset( $nu['postcode'] ) ? (array) $nu['postcode'] : array(), array( 'priority' => 42 ) );
+				$nu['house_number']        = array( 'hidden' => false, 'required' => true, 'priority' => 44, 'label' => __( 'Huisnummer', 'wss-ai' ) );
+				$nu['house_number_suffix'] = array( 'hidden' => false, 'required' => false, 'priority' => 46, 'label' => __( 'Toevoeging', 'wss-ai' ) );
+				$straat_plek               = 48;
+			} else {
+				/* Niets op te zoeken: gewoon straat, dan huisnummer en bus. */
+				$nu['house_number']        = array( 'hidden' => false, 'required' => true, 'priority' => 52, 'label' => __( 'Huisnummer', 'wss-ai' ) );
+				$nu['house_number_suffix'] = array( 'hidden' => false, 'required' => false, 'priority' => 54, 'label' => __( 'Bus of toevoeging', 'wss-ai' ) );
+				$straat_plek               = 50;
+			}
 			$nu['address_1']           = array_merge(
 				isset( $nu['address_1'] ) ? (array) $nu['address_1'] : array(),
 				array(
-					'priority'    => 48,
+					'priority'    => $straat_plek,
 					'label'       => __( 'Straat', 'wss-ai' ),
 					'placeholder' => '',
 				)
@@ -249,18 +265,31 @@ class WSS_AI_Postcode {
 		}
 		$patroon = '/\s+' . preg_quote( $nr, '/' );
 		if ( '' !== $toev ) {
-			$patroon .= '(\s*[-\/]?\s*' . preg_quote( $toev, '/' ) . ')?';
+			$patroon .= '(\s*(?:[-\/]|bus|box)?\s*' . preg_quote( $toev, '/' ) . ')?';
 		}
 		$patroon .= '\s*$/iu';
 		$zonder   = preg_replace( $patroon, '', $straat );
 		return ( is_string( $zonder ) && '' !== trim( $zonder ) ) ? trim( $zonder ) : $straat;
 	}
 
-	/** "12" + "A" wordt "12-A", zoals de verzendkoppelingen het al jaren lezen. */
-	private static function nummer_tekst( $nr, $toev ) {
+	/**
+	 * "12" + "A" wordt "12-A", zoals de verzendkoppelingen het al jaren lezen.
+	 *
+	 * In België heet een toevoeging met cijfers een bus: "12 bus 3", zoals
+	 * MyParcel en bpost het daar lezen. Letters gaan daar aan het nummer vast
+	 * ("12A"); "bus" of "b" die de klant zelf typte telt niet dubbel.
+	 */
+	private static function nummer_tekst( $nr, $toev, $land = 'NL' ) {
 		$nr   = trim( (string) $nr );
 		$toev = trim( (string) $toev, " \t\n\r\0\x0B-/" );
-		return '' === $toev ? $nr : $nr . '-' . $toev;
+		if ( '' === $toev ) {
+			return $nr;
+		}
+		if ( 'BE' === $land ) {
+			$toev = trim( (string) preg_replace( '/^(bus|box|bte|b)\.?\s*(?=\d)/iu', '', $toev ) );
+			return preg_match( '/^\d/', $toev ) ? $nr . ' bus ' . $toev : $nr . $toev;
+		}
+		return $nr . '-' . $toev;
 	}
 
 	/**
@@ -279,7 +308,7 @@ class WSS_AI_Postcode {
 				continue;
 			}
 			$land = isset( $data[ $t . '_country' ] ) ? strtoupper( (string) $data[ $t . '_country' ] ) : '';
-			if ( ! in_array( $land, self::LANDEN, true ) ) {
+			if ( ! in_array( $land, self::VELD_LANDEN, true ) ) {
 				continue;
 			}
 			$nr     = isset( $data[ $t . '_house_number' ] ) ? trim( (string) $data[ $t . '_house_number' ] ) : '';
@@ -291,12 +320,12 @@ class WSS_AI_Postcode {
 			}
 			$straat = self::zonder_nummer( $straat, $nr, $toev );
 
-			$data[ $t . '_address_1' ] = $straat . ' ' . self::nummer_tekst( $nr, $toev );
+			$data[ $t . '_address_1' ] = $straat . ' ' . self::nummer_tekst( $nr, $toev, $land );
 		}
 		return $data;
 	}
 
-	/** Een Nederlands adres zonder huisnummer gaat niet door. Dat is de hele reden van deze module. */
+	/** Een Nederlands of Belgisch adres zonder huisnummer gaat niet door. Dat is de hele reden van deze module. */
 	public static function controleer( $data, $fouten ) {
 		if ( ! self::actief() || ! is_array( $data ) || ! is_object( $fouten ) ) {
 			return;
@@ -310,7 +339,7 @@ class WSS_AI_Postcode {
 				continue;
 			}
 			$land = isset( $data[ $t . '_country' ] ) ? strtoupper( (string) $data[ $t . '_country' ] ) : '';
-			if ( ! in_array( $land, self::LANDEN, true ) ) {
+			if ( ! in_array( $land, self::VELD_LANDEN, true ) ) {
 				continue;
 			}
 			$nr = isset( $data[ $t . '_house_number' ] ) ? trim( (string) $data[ $t . '_house_number' ] ) : '';
@@ -340,8 +369,8 @@ class WSS_AI_Postcode {
 	/**
 	 * Huisnummer en toevoeging als extra adresvelden in de blokken-checkout.
 	 *
-	 * Niet verplicht, om dezelfde reden als hierboven: een Belgische klant heeft
-	 * geen los huisnummer nodig. 'index' zet ze tussen postcode (42) en straat
+	 * Niet verplicht, om dezelfde reden als hierboven: een Duitse klant heeft
+	 * geen los huisnummer nodig; blok_controleer eist het voor VELD_LANDEN. 'index' zet ze tussen postcode (42) en straat
 	 * (48); een WooCommerce die dat niet kent zet ze onder het adres.
 	 */
 	public static function blok_velden() {
@@ -401,7 +430,7 @@ class WSS_AI_Postcode {
 					continue;
 				}
 				$land = isset( $adres['country'] ) ? strtoupper( (string) $adres['country'] ) : '';
-				if ( ! in_array( $land, self::LANDEN, true ) ) {
+				if ( ! in_array( $land, self::VELD_LANDEN, true ) ) {
 					continue;
 				}
 				$nr   = isset( $adres[ self::BLOK_NR ] ) ? trim( (string) $adres[ self::BLOK_NR ] ) : '';
@@ -416,7 +445,7 @@ class WSS_AI_Postcode {
 					continue;
 				}
 				$straat = self::zonder_nummer( $straat, $nr, $toev );
-				$order->$schrijf( $straat . ' ' . self::nummer_tekst( $nr, $toev ) );
+				$order->$schrijf( $straat . ' ' . self::nummer_tekst( $nr, $toev, $land ) );
 				$order->update_meta_data( '_' . $t . '_house_number', sanitize_text_field( $nr ) );
 				$order->update_meta_data( '_' . $t . '_house_number_suffix', sanitize_text_field( $toev ) );
 			}
@@ -427,7 +456,7 @@ class WSS_AI_Postcode {
 	}
 
 	/**
-	 * Een Nederlands adres zonder huisnummer gaat niet door, ook in de blokken.
+	 * Een Nederlands of Belgisch adres zonder huisnummer gaat niet door, ook in de blokken.
 	 *
 	 * Alleen als ons veld echt in het formulier zat, en niet als de straat al op
 	 * een nummer eindigt: wie "Dorpsstraat 12" in de straat typte heeft zijn
@@ -440,7 +469,7 @@ class WSS_AI_Postcode {
 		if ( ! array_key_exists( self::BLOK_NR, $velden ) || ! isset( $velden['country'] ) ) {
 			return;
 		}
-		if ( ! in_array( strtoupper( (string) $velden['country'] ), self::LANDEN, true ) ) {
+		if ( ! in_array( strtoupper( (string) $velden['country'] ), self::VELD_LANDEN, true ) ) {
 			return;
 		}
 		$straat = isset( $velden['address_1'] ) ? trim( (string) $velden['address_1'] ) : '';
@@ -753,7 +782,7 @@ JS;
 			<?php endif; ?>
 
 			<p style="max-width:760px;font-size:14px">
-				<?php esc_html_e( 'Op de afrekenpagina vult een klant met een Nederlands adres zijn postcode en huisnummer in. Straat en plaats worden dan vanzelf ingevuld. Het huisnummer heeft een eigen veld, zodat niemand het meer vergeet. In de bestelling staat het adres daarna gewoon als één regel, zoals altijd, dus je verzendkoppeling merkt geen verschil.', 'wss-ai' ); ?>
+				<?php esc_html_e( 'Op de afrekenpagina vult een klant met een Nederlands adres zijn postcode en huisnummer in. Straat en plaats worden dan vanzelf ingevuld. Het huisnummer heeft een eigen veld, zodat niemand het meer vergeet. Bij een Belgisch adres krijgt het huisnummer ook een eigen veld, maar daar wordt niets opgezocht. In de bestelling staat het adres daarna gewoon als één regel, zoals altijd, dus je verzendkoppeling merkt geen verschil.', 'wss-ai' ); ?>
 			</p>
 
 			<?php if ( self::blokken_checkout() && ! function_exists( 'woocommerce_register_additional_checkout_field' ) ) : ?>
