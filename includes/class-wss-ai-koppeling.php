@@ -211,6 +211,52 @@ class WSS_AI_Koppeling {
 		self::meld_aan();
 	}
 
+	/** Hoe lang de code voor het koppelen geldig is. */
+	const BEWIJS_DUUR = 300;
+
+	/**
+	 * De eenmalige code waarmee deze webshop bewijst dat hij zichzelf is.
+	 *
+	 * WAAROM
+	 * Een webadres is openbaar. Zou de server op alleen een webadres een sleutel
+	 * teruggeven, dan kan iedereen zich als deze winkel voordoen. Dus sturen we
+	 * een code mee die alleen hier in de database staat, en de server vraagt hem
+	 * daarna op bij dit webadres. Zie beantwoord_bewijs().
+	 *
+	 * Staat er nog een geldige, dan gebruiken we die. Twee aanmeldingen tegelijk
+	 * zouden elkaars code anders overschrijven.
+	 */
+	private static function bewijs() {
+		$code = (string) get_transient( 'wss_ai_koppelbewijs' );
+		if ( 64 !== strlen( $code ) ) {
+			$code = bin2hex( random_bytes( 32 ) );
+		}
+		set_transient( 'wss_ai_koppelbewijs', $code, self::BEWIJS_DUUR );
+		return $code;
+	}
+
+	/**
+	 * De server vraagt of de code van deze webshop komt.
+	 *
+	 * We geven alleen de sha256 terug en nooit de code zelf: wie dit adres
+	 * opvraagt, leert er niets van. Loopt er geen aanmelding, dan is het
+	 * antwoord leeg.
+	 */
+	public static function beantwoord_bewijs() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! isset( $_GET['wss_koppelbewijs'] ) || 'wss-ai' !== $_GET['wss_koppelbewijs'] ) {
+			return;
+		}
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		nocache_headers();
+		header( 'Content-Type: text/plain; charset=utf-8' );
+		$code = (string) get_transient( 'wss_ai_koppelbewijs' );
+		echo '' === $code ? '' : esc_html( hash( 'sha256', $code ) );
+		exit;
+	}
+
 	/**
 	 * Aanmelden bij Webshopschool.
 	 *
@@ -219,14 +265,19 @@ class WSS_AI_Koppeling {
 	 * vanzelf te merken zonder dat iemand de plugin uit en aan moet zetten.
 	 */
 	public static function meld_aan() {
+		$kop = array( 'Content-Type' => 'application/json' );
+		if ( '' !== self::token() ) {
+			$kop['Authorization'] = 'Bearer ' . self::token();
+		}
 		$verzoek = array(
 			'timeout' => 6,
-			'headers' => array( 'Content-Type' => 'application/json' ),
+			'headers' => $kop,
 			'body'    => wp_json_encode(
 				array(
 					'site'   => home_url(),
 					'naam'   => get_bloginfo( 'name' ),
 					'versie' => WSS_AI_VERSIE,
+					'bewijs' => self::bewijs(),
 				)
 			),
 		);
@@ -242,7 +293,10 @@ class WSS_AI_Koppeling {
 		   wordt niet herhaald. Lukt het toch niet, dan plannen we zelf een nieuwe
 		   poging in, zodat een sync niet tot de volgende dag stil blijft. */
 		$antwoord = null;
-		foreach ( array( 6, 6, 10 ) as $poging => $wacht ) {
+		/* Zonder sleutel belt de server eerst terug om de code te controleren, en
+		   die krijgt daar vijf seconden voor. Dan is zes te krap. */
+		$wachttijden = '' === self::token() ? array( 12, 12 ) : array( 6, 6, 10 );
+		foreach ( $wachttijden as $poging => $wacht ) {
 			$verzoek['timeout'] = $wacht;
 			if ( $poging > 0 ) {
 				usleep( 500000 * $poging );
@@ -264,7 +318,12 @@ class WSS_AI_Koppeling {
 
 		$data = json_decode( wp_remote_retrieve_body( $antwoord ), true );
 		if ( ! is_array( $data ) || empty( $data['ok'] ) || empty( $data['data']['token'] ) ) {
-			update_option( self::OPTIE_UITLEG, __( 'Het aanmelden gaf een onverwacht antwoord.', 'wss-ai' ) );
+			/* Zegt de server waarom het niet lukte, dan is dat nuttiger dan onze
+			   eigen algemene regel. */
+			$reden = is_array( $data ) && ! empty( $data['error'] ) && is_string( $data['error'] )
+				? sanitize_text_field( $data['error'] )
+				: __( 'Het aanmelden gaf een onverwacht antwoord.', 'wss-ai' );
+			update_option( self::OPTIE_UITLEG, $reden );
 			return false;
 		}
 
@@ -583,3 +642,4 @@ class WSS_AI_Koppeling {
 }
 
 add_action( 'wss_ai_meld_aan_opnieuw', array( 'WSS_AI_Koppeling', 'meld_aan' ) );
+add_action( 'init', array( 'WSS_AI_Koppeling', 'beantwoord_bewijs' ), 0 );
