@@ -198,6 +198,49 @@ class WSFM_Eigen_Html {
 	}
 
 	/**
+	 * De markeringen van de bewerkbare velden eruit halen.
+	 *
+	 * In een eigen ontwerp kan een stuk als veld gemarkeerd staan:
+	 *
+	 *   <!--veld:tekst|Titel-->Hallo<!--/veld-->
+	 *   <!--veld:alineas|Inleiding--><p style="...">Een</p><p>Twee</p><!--/veld-->
+	 *   <!--veld:beeld|Foto|600|0--><img ...><!--/veld-->   (breedte, ronde hoeken)
+	 *
+	 * De editor (nieuwsbrief.js) maakt er een tekstvak of een fotokiezer van,
+	 * zodat de winkelier geen code hoeft te lezen. De HTML zelf blijft de enige
+	 * plek waar de inhoud staat. In de verstuurde mail horen ze niet thuis.
+	 *
+	 * @param string $html HTML.
+	 * @return string
+	 */
+	public static function zonder_velden( $html ) {
+		$uit = preg_replace( '#<!--/?veld\b.*?-->#s', '', (string) $html );
+
+		return null === $uit ? (string) $html : $uit;
+	}
+
+	/**
+	 * Hoeveel gemarkeerde fotovakken er nog geen foto hebben.
+	 *
+	 * @param string $html HTML met de markeringen er nog in.
+	 * @return int
+	 */
+	private static function lege_fotovakken( $html ) {
+		if ( ! preg_match_all( '#<!--veld:beeld\b.*?-->(.*?)<!--/veld-->#s', (string) $html, $vakken ) ) {
+			return 0;
+		}
+
+		$leeg = 0;
+		foreach ( $vakken[1] as $inhoud ) {
+			if ( false === stripos( $inhoud, '<img' ) ) {
+				$leeg++;
+			}
+		}
+
+		return $leeg;
+	}
+
+	/**
 	 * De HTML zoals hij de deur uit gaat, nog zonder ingevulde tags.
 	 *
 	 * Opschonen gebeurt hier nog een keer en niet alleen bij het opslaan. Een
@@ -209,7 +252,7 @@ class WSFM_Eigen_Html {
 	 */
 	public static function body( $brief ) {
 		$html = isset( $brief->eigen_html ) ? (string) $brief->eigen_html : '';
-		$html = self::vertaal_tags( self::schoon( $html ) );
+		$html = self::vertaal_tags( self::zonder_velden( self::schoon( $html ) ) );
 
 		if ( ! self::heeft_afmeldlink( $html ) ) {
 			$html = self::plak_voet( $html );
@@ -266,6 +309,18 @@ class WSFM_Eigen_Html {
 			$uit[] = array(
 				'soort' => 'let-op',
 				'tekst' => __( 'Er staat geen afmeldlink in. We zetten er zelf een voet onder, maar mooier is het als je zelf {unsubscribe_url} in je eigen ontwerp zet.', 'ws-flow-mailer' ),
+			);
+		}
+
+		$lege_vakken = self::lege_fotovakken( $html );
+		if ( $lege_vakken > 0 ) {
+			$uit[] = array(
+				'soort' => 'let-op',
+				'tekst' => sprintf(
+					/* translators: %s: aantal fotovakken. */
+					_n( 'Er is nog %s fotovak leeg. Kies daar een foto voordat je verstuurt.', 'Er zijn nog %s fotovakken leeg. Kies daar een foto voordat je verstuurt.', $lege_vakken, 'ws-flow-mailer' ),
+					number_format_i18n( $lege_vakken )
+				),
 			);
 		}
 

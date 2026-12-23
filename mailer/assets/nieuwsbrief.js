@@ -163,6 +163,248 @@
 		} );
 	}
 
+	/* ---------------- gewone velden in een eigen ontwerp ---------------- */
+
+	/**
+	 * Tekst en foto's aanpassen zonder de code te lezen.
+	 *
+	 * Wat in het ontwerp tussen <!--veld:soort|Label--> en <!--/veld--> staat
+	 * krijgt hier een tekstvak of een fotokiezer. Zie zonder_velden() in
+	 * class-eigen-html.php voor de schrijfwijze.
+	 *
+	 * Het codevak blijft de enige plek waar de inhoud staat: elk veld schrijft
+	 * daar meteen in terug. Daardoor hoeven opslaan, voorbeeld en proefmail
+	 * niets van velden te weten. De velden hebben met opzet geen name.
+	 */
+	var $velden = $( '#wsfm-velden' );
+	var VELD = /<!--veld:(tekst|alineas|beeld)\|([^|>]*?)(?:\|(\d+))?(?:\|(\d+))?-->([\s\S]*?)<!--\/veld-->/g;
+
+	function leesVelden() {
+		var uit = [];
+		var m;
+
+		VELD.lastIndex = 0;
+		while ( ( m = VELD.exec( $html.val() || '' ) ) ) {
+			var begin = m.index + m[ 0 ].indexOf( '-->' ) + 3;
+			uit.push( {
+				soort: m[ 1 ],
+				label: ontcijfer( m[ 2 ] ),
+				breed: parseInt( m[ 3 ], 10 ) || 600,
+				hoek: parseInt( m[ 4 ], 10 ) || 0,
+				inhoud: m[ 5 ],
+				begin: begin,
+				eind: begin + m[ 5 ].length,
+			} );
+		}
+
+		return uit;
+	}
+
+	/* Een los document: daarin laadt niets en draait niets. */
+	function ontcijfer( html ) {
+		return new window.DOMParser().parseFromString( html, 'text/html' ).body.textContent;
+	}
+
+	function codeer( tekst ) {
+		return String( tekst )
+			.replace( /&/g, '&amp;' )
+			.replace( /</g, '&lt;' )
+			.replace( />/g, '&gt;' )
+			.replace( /"/g, '&quot;' )
+			.replace( /\u00a0/g, '&nbsp;' );
+	}
+
+	/* Enter is een nieuwe regel, **zo** is vet. */
+	function naarTekst( html ) {
+		return ontcijfer(
+			html
+				.replace( /[\r\n]+\s*/g, ' ' )
+				.replace( /<br\s*\/?>\s?/gi, '\uE000' )
+				.replace( /<\/?(?:strong|b)>/gi, '**' )
+		).replace( /\uE000/g, '\n' );
+	}
+
+	function naarHtml( tekst ) {
+		return codeer( tekst.replace( /\r\n?/g, '\n' ) )
+			.replace( /\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>' )
+			.replace( /\n/g, '<br>' );
+	}
+
+	var ALINEA = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+
+	/**
+	 * Kan dit veld veilig als tekst bewerkt worden?
+	 *
+	 * Staat er andere opmaak in, zoals een link, dan zou die bij de eerste
+	 * letter verdwijnen. Zo'n stuk laten we dus alleen in de code staan.
+	 */
+	function bewerkbaar( veld ) {
+		if ( 'beeld' === veld.soort ) {
+			return true;
+		}
+
+		var rest = veld.inhoud;
+		if ( 'alineas' === veld.soort ) {
+			if ( ! /^\s*<p\b/i.test( rest ) || '' !== rest.replace( ALINEA, '' ).trim() ) {
+				return false;
+			}
+			rest = rest.replace( ALINEA, '$1' );
+		}
+
+		return ! /<(?!br\s*\/?>|\/?(?:strong|b)>)/i.test( rest );
+	}
+
+	function toonWaarde( veld ) {
+		if ( 'alineas' !== veld.soort ) {
+			return naarTekst( veld.inhoud );
+		}
+
+		var stukken = [];
+		veld.inhoud.replace( ALINEA, function ( heel, binnen ) {
+			stukken.push( naarTekst( binnen ) );
+			return heel;
+		} );
+		return stukken.join( '\n\n' );
+	}
+
+	/**
+	 * De nieuwe inhoud van een veld in het codevak zetten.
+	 *
+	 * Op positie en niet met zoek-en-vervang: twee velden met dezelfde tekst
+	 * mogen elkaar niet raken.
+	 */
+	function schrijfVeld( nummer, maak ) {
+		var veld = leesVelden()[ nummer ];
+		if ( ! veld ) {
+			return;
+		}
+		var html = $html.val();
+		$html.val( html.slice( 0, veld.begin ) + maak( veld ) + html.slice( veld.eind ) );
+	}
+
+	function maakTekst( veld, tekst ) {
+		if ( 'alineas' !== veld.soort ) {
+			return naarHtml( tekst );
+		}
+
+		/* Elke alinea krijgt de opmaak van de eerste. Is alles gewist, dan blijft
+		   er een lege over, anders is die opmaak kwijt zodra er weer getypt wordt. */
+		var open = veld.inhoud.match( /<p\b[^>]*>/i )[ 0 ];
+		var delen = tekst.split( /\r?\n[ \t]*\r?\n\s*/ ).filter( function ( deel ) {
+			return '' !== deel.trim();
+		} );
+
+		return ( delen.length ? delen : [ '' ] )
+			.map( function ( deel ) {
+				return open + naarHtml( deel.trim() ) + '</p>';
+			} )
+			.join( '' );
+	}
+
+	function maakBeeld( veld, url, alt ) {
+		return (
+			'<img src="' + codeer( url ) + '" width="' + veld.breed + '" alt="' + codeer( alt ) + '"' +
+			' style="display:block;width:100%;max-width:' + veld.breed + 'px;height:auto;border:0;' +
+			( veld.hoek ? 'border-radius:' + veld.hoek + 'px;' : '' ) + '">'
+		);
+	}
+
+	function beeldAdres( veld ) {
+		var beeld = new window.DOMParser().parseFromString( veld.inhoud, 'text/html' ).querySelector( 'img' );
+		return beeld ? beeld.getAttribute( 'src' ) || '' : '';
+	}
+
+	function tekenVelden() {
+		if ( ! $velden.length ) {
+			return;
+		}
+
+		var aantal = 0;
+		$velden.empty();
+
+		$.each( leesVelden(), function ( nummer, veld ) {
+			if ( ! bewerkbaar( veld ) ) {
+				return;
+			}
+			aantal++;
+
+			var id = 'wsfm-veld-' + nummer;
+			var $rij = $( '<div class="wsfm-veld"></div>' ).appendTo( $velden );
+
+			if ( 'beeld' === veld.soort ) {
+				var adres = beeldAdres( veld );
+				$( '<strong></strong>' ).text( veld.label ).appendTo( $rij );
+				$( '<img alt="">' ).attr( 'src', adres ).toggle( !! adres ).appendTo( $rij );
+				$( '<button type="button" class="button wsfm-veld-beeld"></button>' )
+					.attr( 'data-nummer', nummer )
+					.attr( 'aria-label', ( T.kiesBeeld || 'Kies een afbeelding' ) + ': ' + veld.label )
+					.text( T.kiesBeeld || 'Kies een afbeelding' )
+					.appendTo( $rij );
+				return;
+			}
+
+			var waarde = toonWaarde( veld );
+			$( '<label></label>' ).attr( 'for', id ).text( veld.label ).appendTo( $rij );
+			$( '<textarea class="large-text wsfm-veld-tekst"></textarea>' )
+				.attr( { id: id, 'data-nummer': nummer } )
+				.prop( 'rows', 'alineas' === veld.soort ? 12 : Math.min( 6, Math.max( 1, Math.ceil( waarde.length / 65 ), waarde.split( '\n' ).length ) ) )
+				.val( waarde )
+				.appendTo( $rij );
+		} );
+
+		if ( aantal ) {
+			$( '<p class="description"></p>' )
+				.text( T.veldenUitleg || 'Pas hier je teksten en foto\'s aan. Een enter is een nieuwe regel en **tekst tussen sterretjes** wordt vet. Klik daarna op opslaan.' )
+				.prependTo( $velden );
+		}
+
+		$velden.prop( 'hidden', ! aantal );
+		$( '#wsfm-html-code' ).prop( 'open', ! aantal ).children( 'summary' ).prop( 'hidden', ! aantal );
+	}
+
+	$velden.on( 'input', '.wsfm-veld-tekst', function () {
+		var tekst = this.value;
+		schrijfVeld( parseInt( this.getAttribute( 'data-nummer' ), 10 ), function ( veld ) {
+			return maakTekst( veld, tekst );
+		} );
+	} );
+
+	$velden.on( 'click', '.wsfm-veld-beeld', function () {
+		var $knop = $( this );
+		var kiezer = wp.media( {
+			title: T.kiesBeeld || 'Kies een afbeelding',
+			library: { type: 'image' },
+			button: { text: T.gebruikBeeld || 'Gebruiken' },
+			multiple: false,
+		} );
+
+		kiezer.on( 'select', function () {
+			var beeld = kiezer.state().get( 'selection' ).first().toJSON();
+			/* Groot genoeg voor een scherp scherm, maar niet het origineel van
+			   tien megabyte dat zo uit de camera komt. */
+			var url = beeld.sizes && beeld.sizes.large ? beeld.sizes.large.url : beeld.url;
+
+			schrijfVeld( parseInt( $knop.attr( 'data-nummer' ), 10 ), function ( veld ) {
+				return maakBeeld( veld, url, beeld.alt || veld.label );
+			} );
+			$knop.siblings( 'img' ).attr( 'src', url ).show();
+			straks();
+		} );
+
+		kiezer.open();
+	} );
+
+	/* Wie de code zelf aanpast of een ander bestand kiest, krijgt de velden die
+	   daarbij horen. Het codevak klapt dan niet dicht onder zijn handen. */
+	$html.on( 'change', function () {
+		var open = $( '#wsfm-html-code' ).prop( 'open' );
+		tekenVelden();
+		if ( open ) {
+			$( '#wsfm-html-code' ).prop( 'open', true );
+		}
+	} );
+	tekenVelden();
+
 	/* ---------------- de gekozen sjabloonkaart ---------------- */
 
 	function markeerSjabloon() {

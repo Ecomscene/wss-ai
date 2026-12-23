@@ -350,6 +350,11 @@ if ( ! function_exists( 'wsfm_blok_velden' ) ) {
 				</div>
 				<div class="postbox wsfm-alleen-eigen">
 					<div class="inside">
+						<?php /* Gevuld door nieuwsbrief.js als er velden in het ontwerp gemarkeerd staan; anders blijft dit leeg en is het scherm zoals altijd. */ ?>
+						<div id="wsfm-velden" hidden></div>
+
+						<details id="wsfm-html-code" open>
+						<summary hidden><?php esc_html_e( 'Geavanceerd: de HTML-code', 'ws-flow-mailer' ); ?></summary>
 						<p><strong><?php esc_html_e( 'Je eigen HTML', 'ws-flow-mailer' ); ?></strong></p>
 						<p class="description">
 							<?php esc_html_e( 'Plak het hele bestand, van de eerste regel tot de laatste. We versturen het zoals het is en zetten er niets omheen.', 'ws-flow-mailer' ); ?>
@@ -365,14 +370,15 @@ if ( ! function_exists( 'wsfm_blok_velden' ) ) {
 							spellcheck="false" autocomplete="off"
 							placeholder="&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;..."><?php echo esc_textarea( $wsfm_html ); ?></textarea>
 
-						<div id="wsfm-html-controle" class="wsfm-html-controle" aria-live="polite"></div>
-
 						<p class="description">
 							<?php esc_html_e( 'Wat je kunt invullen per ontvanger:', 'ws-flow-mailer' ); ?>
 							<code>{first_name}</code> <code>{unsubscribe_url}</code>
 							<code>{shop_name}</code> <code>{shop_url}</code> <code>{sender_info}</code><br>
 							<?php esc_html_e( 'Kom je van Laposta, Mailchimp of Brevo? Laat hun eigen tags gewoon staan, zoals %FIRSTNAME% en %UNSUBSCRIBELINK%. Die vertalen we voor je.', 'ws-flow-mailer' ); ?>
 						</p>
+						</details>
+
+						<div id="wsfm-html-controle" class="wsfm-html-controle" aria-live="polite"></div>
 					</div>
 				</div>
 			</div>

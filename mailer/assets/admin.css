@@ -1054,6 +1054,32 @@
 	overflow-x: auto;
 }
 
+/* Gewone velden bij een eigen ontwerp, zie nieuwsbrief.js. */
+.wsfm-veld {
+	margin: 0 0 16px;
+}
+
+.wsfm-veld > label,
+.wsfm-veld > strong {
+	display: block;
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+.wsfm-veld img {
+	display: block;
+	max-width: 260px;
+	max-height: 180px;
+	height: auto;
+	margin-bottom: 8px;
+	border: 1px solid #dcdcde;
+}
+
+#wsfm-html-code > summary {
+	margin: 8px 0;
+	cursor: pointer;
+}
+
 .wsfm-html-controle:not( :empty ) {
 	margin-top: 10px;
 }

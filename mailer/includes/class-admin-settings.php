@@ -50,7 +50,7 @@ class WSFM_Admin_Settings {
 			return;
 		}
 
-		wp_enqueue_style( 'wsfm-admin', WSFM_PLUGIN_URL . 'assets/admin.css', array(), WSFM_VERSION );
+		wp_enqueue_style( 'wsfm-admin', WSFM_PLUGIN_URL . 'assets/admin.css', array(), WSFM_VERSION . '.' . (int) filemtime( WSFM_PLUGIN_DIR . 'assets/admin.css' ) );
 		wp_enqueue_script( 'wsfm-admin', WSFM_PLUGIN_URL . 'assets/admin.js', array(), WSFM_VERSION, true );
 		wp_localize_script(
 			'wsfm-admin',
@@ -81,7 +81,9 @@ class WSFM_Admin_Settings {
 				/* wc-enhanced-select erbij, want dit bestand roept zijn trigger aan.
 				   Zonder die afhankelijkheid is de laadvolgorde toeval. */
 				array( 'jquery', 'wsfm-admin', 'wc-enhanced-select' ),
-				WSFM_VERSION,
+				/* Het tijdstip erbij: scherm en script horen bij elkaar, en een oud
+				   script uit de browsercache laat de velden stil weg. */
+				WSFM_VERSION . '.' . (int) filemtime( WSFM_PLUGIN_DIR . 'assets/nieuwsbrief.js' ),
 				true
 			);
 			wp_localize_script(
